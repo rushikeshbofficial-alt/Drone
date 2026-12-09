@@ -1,354 +1,344 @@
-# Real-Time Explainable Autonomous Drone Navigation in Unstructured Indoor Environments using Monocular Vision and Physics-Informed Reinforcement Learning
+<div align="center">
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![PyTorch 2.0+](https://img.shields.io/badge/pytorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
-[![Gymnasium](https://img.shields.io/badge/gymnasium-0.29%2B-008080.svg)](https://gymnasium.farama.org/)
-[![PyBullet](https://img.shields.io/badge/physics-pybullet-orange.svg)](https://pybullet.org/)
-[![CUDA Accelerated](https://img.shields.io/badge/CUDA-12.8%20%7C%20sm__120-76b900.svg)](https://developer.nvidia.com/cuda-zone)
-[![Captum XAI](https://img.shields.io/badge/XAI-Captum-blueviolet.svg)](https://captum.ai/)
+# 🛸 Autonomous Indoor Drone Navigation & SHR Safety Shield
 
-An end-to-end, high-performance research codebase for autonomous drone navigation in complex, unstructured 3D indoor environments. Combines **Monocular Vision (84x84 RGB + Farneback Dense Optical Flow)**, **Bounded Time-to-Collision ($\tau^{-1}$)**, **Physics-Informed PPO Reinforcement Learning**, **Behavioral Cloning Pre-Training via Potential Fields**, and real-time **Captum Saliency / Integrated Gradients Explainable AI (XAI)**.
+**Monocular Vision (`84×84 RGB + Optical Flow`) · Physics-Informed PPO & BC · Real-Time Captum XAI · Stop, Hover & Re-Route (`SHR v2`)**
 
----
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch 2.0+](https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C?style=for-the-badge&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Gymnasium 0.29+](https://img.shields.io/badge/Gymnasium-0.29%2B-008080?style=for-the-badge)](https://gymnasium.farama.org/)
+[![CUDA 12.8 sm_120](https://img.shields.io/badge/CUDA-12.8%20%7C%20sm__120-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-zone)
+[![Captum XAI](https://img.shields.io/badge/XAI-Captum-6B4FBB?style=for-the-badge)](https://captum.ai/)
+[![Held-Out Collisions](https://img.shields.io/badge/Held--Out%20Collisions-0.0%25%20(0%2F50)-2EA44F?style=for-the-badge)](#benchmarks)
+[![Held-Out Success](https://img.shields.io/badge/Held--Out%20Success-100.0%25%20(50%2F50)-2EA44F?style=for-the-badge)](#benchmarks)
 
-## 🌟 Key Features & Architecture Highlights
+[Overview](#overview) · [Tactical Console](#console) · [Architecture](#architecture) · [Shield v1 → v2](#shr-shield) · [Benchmarks](#benchmarks) · [Quick Start](#quick-start) · [Math](#math) · [Reports & Docs](#repository)
 
-- **Physics-Informed Gymnasium Environment (`environment.py`)**:
-  - **Decoupled Frequencies**: 240 Hz PyBullet physics simulation decoupled with a 24 Hz Gymnasium control loop (8 physics substeps per control step).
-  - **Monocular Vision**: 84x84 RGB-D vision rendering ($65^\circ$ FOV, near clip 0.1m, far clip 12.0m) paired with 60% central ROI Farneback Optical Flow vector field ($u, v$).
-  - **Bounded Time-to-Collision**: $\tau^{-1}_{\text{bounded}} = \min(\max(0, \text{mean}_{\text{ROI}}(\nabla \cdot \mathbf{u})), \tau^{-1}_{\text{max}})$ with $\tau^{-1}_{\text{max}} = 5.0$.
-  - **Multi-Objective Physics Reward**: Progress distance reward, clearance-gated goal velocity reward, optical flow expansion penalty, roll/pitch attitude stability penalty, quadratic proximity safety barrier, and terminal goal/collision rewards.
-  - **Substep Boundary Clamping**: Strict coordinate clamping every physics substep preventing wall tunneling ($X \in [-4.6, 4.6]$, $Y \in [-9.6, 9.6]$, $Z \in [0.15, 3.5]$).
-  - **Dual Rendering**: Hardware EGL PyBullet renderer + fallback 3D Perspective Raycasting Engine for zero-dependency execution.
-
-- **Dual-Input Neural Network Architecture (`model.py`)**:
-  - **Visual Branch**: NatureCNN processing 5-channel input tensors ($3\text{ RGB} + 2\text{ Optical Flow}$) into a 512-dimensional latent feature vector.
-  - **Kinematic Branch**: Multi-Layer Perceptron (MLP) processing 3D linear velocity vector $(v_x, v_y, v_z)$ into a 64-dimensional feature vector.
-  - **Feature Fusion**: Latent concatenation ($512 + 64$) feeding a 256-dimensional fully connected layer.
-  - **Actor & Critic Heads**: Continuous 4D action space $(\bar{v}_x, \bar{v}_y, \bar{v}_z, \dot{\psi}) \in [-1, 1]^4$ with learnable log-std parameter, and a scalar state-value function $V(s)$.
-  - **NumPy CPU Fallback**: Pure NumPy inference backend allowing model execution on restricted Windows environments.
-
-- **Behavioral Cloning Expert Pre-Trainer (`pretrain_bc.py`)**:
-  - **Potential Field Expert**: Combines goal attractive forces, visual depth obstacle repulsion, arena boundary repulsion, and 1.5m altitude holding.
-  - **Dataset Collection**: Generates transition demonstration datasets (`.npz`) across randomized environment layouts.
-  - **Supervised Imitation Learning**: Supervised MSE pre-training initializing policy weights prior to PPO reinforcement learning.
-
-- **GPU-Maximized PPO Pipeline (`train.py`)**:
-  - **Shared Memory IPC**: Multi-worker `SubprocVecEnv` utilizing Python `multiprocessing.shared_memory` for zero-copy visual tensor transfers across parallel environments.
-  - **GAE & Mixed Precision**: Generalized Advantage Estimation (GAE-$\lambda$, $\gamma=0.99, \lambda=0.95$) with PyTorch AMP FP16/BF16 (`torch.amp.autocast`).
-  - **Fine-Tuning Stability Controls**: BC anchor regularization (`--bc-anchor-coef`) to prevent catastrophic forgetting, detached critic trunk (`--detach-critic-trunk`) to protect convolutional feature representations, and reduced exploration noise (`--log-std-mode reduced`).
-  - **Metadata Logging**: Saves `.meta.json` files alongside model checkpoints with exact global steps, loss hyperparameters, and evaluation metrics.
-  - **TensorBoard Integration**: Real-time diagnostic telemetry logged to `runs/` (`http://localhost:6006`).
-
-- **Explainable AI (XAI) Suite (`explainability.py`)**:
-  - **Dual-Input Attribution**: Live Captum `Saliency` for real-time 30+ FPS HUD overlays, and offline `IntegratedGradients` ($N=30$) for axiomatic attribution benchmarks.
-  - **Attribution Processing**: Bicubic upscaling, Gaussian spatial smoothing ($\sigma=3$), non-linear gamma contrast boost ($\gamma=1.8$), and Google `COLORMAP_TURBO` scientific heat vision rendering.
-  - **Contour Extraction**: Neon peak-saliency contour highlights around obstacle boundaries.
-  - **Spatial IoU Explanation Fidelity**: Quantitative intersection-over-union metric comparing visual attributions against ground-truth PyBullet depth obstacle masks ($d < 1.5\text{ m}$).
-
-- **Tactical C2 Console & Unified HD Dashboard (`evaluate_and_visualize.py` & `tactical_renderer.py`)**:
-  - **Panel 1**: 3rd-Person 3D Arena Top-Down Map (drone position, heading arrow, 3D obstacle cylinders, glowing goal target).
-  - **Panel 2**: 1st-Person Monocular Camera Feed + Color-Coded Dense Optical Flow Motion Vectors.
-  - **Panel 3**: High-Definition Google TURBO XAI Heat Vision Overlay + Peak Saliency Contours + Spatial IoU Fidelity Badge.
-  - **Tactical C2 Telemetry Console**: Real-time HUD showing step progress, SPS throughput, synthetic horizon attitude indicator, velocity vectors, and policy statistics.
-
-- **Automated Regression & Test Suite (`test_drone_system.py` & `eval_baseline.py`)**:
-  - Automated unit and regression test suite verifying 5-channel observation shapes, raycaster bounds, reward accounting, shared memory IPC buffer lifecycle, and atomic checkpoint serialization.
-
-- **Automated Windows Launchers (`run_project.bat` & `overnight_train.bat`)**:
-  - `run_project.bat`: 6-option interactive menu for BC pretraining, PPO training, evaluation, TensorBoard, dry-run, and overnight training.
-  - `overnight_train.bat`: Standalone 4-hour, 4,000,000 timestep training batch script with auto-launching Live Dashboard + TensorBoard browser windows + 60-second Windows auto-shutdown countdown.
+</div>
 
 ---
 
-## 📐 System Architecture
-
-```
-                                  +---------------------------------------+
-                                  | 3D Indoor Environment (PyBullet / 3D) |
-                                  +---------------------------------------+
-                                           |                      |
-                            Monocular RGB-D Frame (84x84)   Velocity (vx,vy,vz)
-                                           |                      |
-                                  +------------------+            |
-                                  | Optical Flow (u,v)            |
-                                  |  (Farneback ROI) |            |
-                                  +------------------+            |
-                                           |                      |
-                                5-Channel Visual Tensor           |
-                                   (3 RGB + 2 Flow)               |
-                                           \                      /
-                                     +----------------------------------+
-                                     |  PhysicsInformedActorCritic Net  |
-                                     |  NatureCNN + Kinematic MLP Fusion|
-                                     +----------------------------------+
-                                           /                      \
-                                    Actor Head                 Critic Head
-                                         |                          |
-                               Action Vector (4D)            State Value V(s)
-                                         |                          |
-                                  +--------------+           +--------------+
-                                  |  Environment |           |  PPO + GAE   |
-                                  |    Control   |           |  Optimization|
-                                  +--------------+           +--------------+
-                                         |
-                                  +--------------+
-                                  | Captum XAI   | --> 3-Panel Tactical C2 Dashboard
-                                  | Attribution  |     & Spatial IoU Metric
-                                  +--------------+
-```
+An end-to-end autonomous robotics research stack for indoor UAV navigation across cluttered 3D arenas (`10m × 20m` corridor with cylindrical and box obstacles). It unifies **240 Hz PyBullet / vectorized 3D raycasting simulation**, **5-channel RGB + Farneback Dense Optical Flow perception**, a **Physics-Informed Actor-Critic PPO/BC policy**, **real-time Captum XAI threat attribution**, and the **Stop, Hover & Re-Route (`SHR v2`) deterministic safety shield**.
 
 ---
 
-## 🛠️ Project File Structure
+<a id="overview"></a>
 
-```
-Drone/
-├── environment.py              # Gymnasium indoor drone environment (physics, flow, 3D raycaster)
-├── model.py                    # Dual-input Physics-Informed Actor-Critic PyTorch model + NumPy fallback
-├── explainability.py           # Captum XAI engine (Saliency, Integrated Gradients, TURBO heatmaps, Spatial IoU)
-├── tactical_renderer.py        # Military-grade Tactical C2 Console HUD and synthetic vision renderer
-├── pretrain_bc.py              # Potential field expert & Behavioral Cloning demonstration pre-trainer
-├── train.py                    # GPU-maximized PPO training engine (SharedMemory IPC, GAE, AMP, BC anchoring)
-├── evaluate_and_visualize.py   # Unified 3-panel HD dashboard & policy evaluation runner
-├── test_drone_system.py        # Automated regression test suite (observations, raycaster, rewards, shared memory)
-├── eval_baseline.py            # Quantitative evaluation benchmark script for model checkpoints
-├── evaluation_validation_results.json # Empirical benchmark evaluation results across seed layouts
-├── requirements.txt            # Python dependency manifest
-├── run_project.bat             # Interactive 6-option Windows menu launcher
-├── overnight_train.bat         # Standalone 4-hour 4M-step training + auto-shutdown batch script
-├── tactical_c2_console.png     # Rendered visual output from Tactical C2 Console
-├── best_model.pt               # Trained neural network model weights checkpoint
-├── bc_25k_clean.pt             # Pre-trained Behavioral Cloning baseline checkpoint
-├── ppo_25k_postfix.pt          # Fine-tuned PPO checkpoint
-├── bc_demos.npz                # Saved expert behavioral demonstration dataset
-│
-└── Documentation/              # Complete Project Documentation Suite
-    ├── Autonomous_Drone_Navigation_Technical_Documentation.docx # Comprehensive Word manual (>6,000 words, 16 tables)
-    ├── TECHNICAL_DOCUMENTATION.md                               # Complete companion Markdown treatise (>7,000 words)
-    ├── Stop_and_Reroute_Collision_Avoidance_Proposal.docx       # Engineering proposal for Stop, Hover & Re-Route architecture
-    ├── verify_documentation.py                                  # Automated 12-check verification harness for documentation
-    ├── generate_docx.py                                         # Deterministic python-docx document compiler utility
-    └── ORIGINAL_REQUEST.md                                      # Documentation specification record
-```
+## 📊 Impact at a Glance
+
+An unshielded PPO+BC policy (`best_model_baseline.pt`) achieves fast point-to-point flight when corridors are open, but **crashes in 72%–80% of unseen obstacle layouts** by skimming obstacles at `2.3–3.4 m/s` or drifting sideways out of its camera cone. Adding the **Tier 1 SHR Safety Shield (`shield-v2`)** eliminates collisions without altering environment physics, rewards, or observation spaces:
+
+| Metric | Unshielded Baseline (`Shield OFF`) | SHR Shield v1 (`Oracle`) | SHR Shield v2 (`Oracle, Privileged`) |
+|---|:---:|:---:|:---:|
+| **Reference Seeds** (`[101, 202, 303, 404, 505]`) | `20.0%` Success · `80.0%` Collision | `100.0%` Success · `0.0%` Collision | `100.0%` Success · `0.0%` Collision |
+| **Held-Out Seeds** (`5000–5049`, 50 episodes) | `28.0%` Success · `72.0%` Collision | `86.0%` Success · `14.0%` Timeout | **`100.0%` Success · `0.0%` Collision · `0.0%` Timeout** |
+| **Mean Standoff Distance at Full Stop** | N/A (no braking) | `1.99 m` | **`1.84 m`** *(Target $\ge 0.45\text{ m}$)* |
+| **Training Pipeline Throughput** (`12` workers) | `1,550.7 Rollout SPS` (`1,253.8 Train SPS`) | Zero-copy `SharedMemory` IPC | BF16 AMP PPO Updates |
+
+### Key Empirical Discoveries
+
+1. **Instantaneous Active Braking (`0.000 m` stopping displacement):** Because [`environment.py`](environment.py) enforces velocity setpoints via `resetBaseVelocity` on every physics substep at `240 Hz`, commanding zero horizontal velocity from full `3.0 m/s` cruise halts the drone on substep `0` with `0.000 m` displacement.
+2. **The `31.7%` Camera Blindspot:** Policy actions command **world-frame velocities** $(v_x, v_y)$ independently of body yaw $\psi$. During lateral obstacle dodges, the flight trajectory diverges $>32.5^\circ$ outside the front $65^\circ$ monocular camera FOV in **`31.7%` of all steps** (up to `38.4%` in Seed `202`), making pure camera-only shielding structurally blind (`46%–56%` collisions) and motivating omnidirectional geometric sensing.
+3. **Why Heuristic Escapes Hit a Ceiling:** On the `15` layouts where `SHR v1` timed out (`seeds 4000–4059`), pure BFS confirmed `100%` had physically traversable paths. Combining anti-amnesia history tracking, forward-creep cornering, guided obstacle bypass, goal-proximity homing, and 2D inflated-grid A\* escalation raised resolution from **`13.3%` (`2/15`) → `100.0%` (`15/15`)**.
 
 ---
 
-## 🚀 Quick Start Guide
+<a id="console"></a>
+
+## 🖥️ Tactical C2 Navigation Console
+
+<div align="center">
+
+![Tactical C2 Navigation Console](tactical_c2_console.png)
+
+*Live 6-panel HUD rendered by [`tactical_renderer.py`](tactical_renderer.py) & [`evaluate_and_visualize.py`](evaluate_and_visualize.py) on GPU (`RTX 5060`)*
+
+</div>
+
+| Panel | Function |
+|---|---|
+| **`CAM-01 // FORWARD EO`** | 1st-person perspective feed with live altitude, airspeed, heading, goal range, and obstacle clearance telemetry |
+| **`CAM-02 // TACTICAL CHASE`** | 3rd-person chase camera tracking quadrotor attitude and dynamic obstacle geometry |
+| **`MAP-01 // TACTICAL OVERVIEW`** | `1:1` metric `10m × 20m` arena map displaying drone pose, cylinders, cuboids, and objective sphere |
+| **`SENSOR FUSION // UAV-01`** | Synchronized `84×84` depth map, dense Farneback optical flow + $\tau^{-1}$, and world velocity vector gauge |
+| **`AI DECISION // WHY THIS ACTION?`** | Live 4D continuous action bars alongside Captum **Threat Attention XAI** heatmap and **Spatial IoU Fidelity** |
+| **`MISSION TELEMETRY & LOG`** | Episode step counter, cumulative reward, min clearance, and timestamped mission event log |
+
+---
+
+<a id="architecture"></a>
+
+## 🏗️ System Architecture
+
+The system enforces **strict separation of concerns** between neural navigation, deterministic safety guarding, and simulation physics:
+
+```mermaid
+flowchart LR
+    ENV["3D Indoor Environment - 240 Hz Physics / 24 Hz Control"] -->|"Visual 5x84x84 RGB+Flow & World Vel"| POL["PhysicsInformedActorCritic - NatureCNN + Kinematic MLP"]
+    ENV -->|"Depth Map & Obstacle Geometry"| SHD["Tier 1: StopAndRerouteShield - Governor + SHR v2 FSM"]
+    POL -->|"Proposed 4D Action"| SHD
+    SHD -->|"Safe Governed or Escalated Action"| ENV
+    POL -.->|"Captum Saliency / IG"| XAI["Tactical C2 Console + Spatial IoU Audit"]
+    SHD -.->|"Interventions & State Labels"| DAG["Tier 2: DAgger Distillation"]
+```
+
+### Dual-Input Policy Network ([`model.py`](model.py))
+
+- **Visual Branch:** NatureCNN (`Conv2d(5→32→64→64)` + `Linear(3136→512)`) processing `3` RGB channels + `2` optical flow channels $(u, v)$.
+- **Kinematic Branch:** MLP (`Linear(3→64)`) encoding world-frame linear velocity $(v_x, v_y, v_z)$.
+- **Latent Fusion & Heads:** Concatenated `576-d` representation → `256-d` fusion layer → `Tanh` continuous 4D Actor $(\bar{v}_x, \bar{v}_y, \bar{v}_z, \dot{\psi}) \in [-1, 1]^4$ + scalar Critic $V(s)$, with a pure NumPy fallback engine for restricted Windows environments.
+
+---
+
+<a id="shr-shield"></a>
+
+## 🛡️ Stop, Hover & Re-Route (SHR) Safety Shield
+
+Implemented in [`drone_shield.py`](drone_shield.py) as a drop-in `gymnasium.Wrapper` (`StopAndRerouteShield`), the shield intercepts unsafe policy commands without modifying `environment.py` physics, reward terms, or termination conditions.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NOMINAL
+    NOMINAL --> BRAKE : "TTC < 0.28s or clearance < 0.45m"
+    BRAKE --> SCAN : "0.000m stop (speed < 0.08 m/s)"
+    SCAN --> REROUTE : "Argmax L/R (clearance + goal - wall - history)"
+    REROUTE --> NOMINAL : "Guided bypass cleared obstacle edge"
+    REROUTE --> RETREAT : "Blocked or max reroute steps (40)"
+    RETREAT --> SCAN : "Reverse complete (up to 8 steps)"
+    SCAN --> PLANNER : "Deadlock escalation (attempts >= 2)"
+    REROUTE --> PLANNER : "Wall pinch / repeated blockage"
+    PLANNER --> NOMINAL : "2D A* escaped deadlock (+2.0m progress)"
+```
+
+### Evolution from SHR v1 → SHR v2 (`shield_version="v2"`)
+
+Forensic auditing of the `15` timeouts encountered by `SHR v1` across `seeds 4000–4059` revealed **zero** physically blocked arenas (`15/15` passed 2D BFS traversability) and three software limit cycles: **Amnesia & Ping-Pong (`53.3%`)**, **Forward Velocity Lock `vy = 0` (`33.3%`)**, and **Wall-Pinch Traps (`13.3%`)**.
+
+| Remediation Switch | Targeted Root Cause | Mechanism in `StopAndRerouteShield` |
+|---|---|---|
+| **`anti_amnesia`** | Ping-pong re-triggering (`8/15`) | Preserves `deadlock_attempts` across brief clearance spikes until `+1.5 m` real forward progress |
+| **`forward_creep`** | Pure lateral stagnation (`5/15`) | Replaces zeroed forward locks with smooth `vy >= 0.35 m/s` forward-tangential cornering |
+| **`guided_bypass`** | Immediate policy turn-back | Holds `REROUTE` until drone passes the obstacle's far boundary (`y_drone >= y_obs_far + 0.30 m`) |
+| **`goal_proximity`** | Near-goal hover stalls | Within `1.6 m` of goal, suppresses retreat and smoothly homes into the `0.8 m` terminal sphere |
+| **`oracle_planner`** *(Privileged)* | Concave / wall-pinch traps (`2/15`) | Escalates on `deadlock_attempts >= 2` to a `0.15 m`-grid 2D A\* planner over inflated obstacle footprints |
+
+---
+
+<a id="benchmarks"></a>
+
+## 🧪 Certified Benchmarks & Empirical Findings
+
+All rates include exact binomial counts and **Wilson 95% Confidence Intervals**.
+
+### 1. Final Held-Out Certification (`Seeds 5000–5049`, 50 Unseen Episodes — Tag `shield-v2`)
+
+| Metric | Baseline Policy (`OFF`) | SHR v1 (`Oracle`) | SHR v2 (`Oracle, Privileged`) | SHR v2 (`Camera, Report-Only`) | Target | Status |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Success Rate** | `28.0%` `[17.5, 41.7]` (`14/50`) | `86.0%` `[73.8, 93.0]` (`43/50`) | **`100.0%`** `[92.9, 100.0]` (`50/50`) | `52.0%` `[38.5, 65.2]` (`26/50`) | $\ge 85.0\%$ | ✅ **PASS** |
+| **Total Collisions** | `72.0%` `[58.3, 82.5]` (`36/50`) | `0.0%` `[0.0, 7.1]` (`0/50`) | **`0.0%`** `[0.0, 7.1]` (`0/50`) | `46.0%` `[33.0, 59.6]` (`23/50`) | $\le 2.0\%$ | ✅ **PASS** |
+| **Wall OOB Collisions** | `0.0%` (`0/50`) | `0.0%` (`0/50`) | **`0.0%`** (`0/50`) | `0.0%` (`0/50`) | $0$ | ✅ **PASS** |
+| **Timeout Rate** | `0.0%` `[0.0, 7.1]` (`0/50`) | `14.0%` `[7.0, 26.2]` (`7/50`) | **`0.0%`** `[0.0, 7.1]` (`0/50`) | `2.0%` `[0.4, 10.5]` (`1/50`) | $\le 5.0\%$ | ✅ **PASS** |
+| **Standoff at Stop** | N/A | `1.99 m` | **`1.84 m`** | `0.57 m` | $\ge 0.45\text{ m}$ | ✅ **PASS** |
+| **Step Overhead** *(vs Baseline Succ, n=14)* | Reference (`151.8 steps`) | `+57.77%` (`241.9 steps`) | `+45.79%` (`221.8 steps`) | `+51.72%` (`230.3 steps`) | $\le +15.0\%$ | ⚠️ **MISSED** |
+| *Step Overhead vs SHR v1* | — | Reference (`245.8 steps`) | **`-3.46%`** (`233.6 steps`) | — | *Info* | ⚡ **3.5% Faster** |
+
+> [!IMPORTANT]
+> **Transparent Audit — Step Overhead (`+45.79%` vs `<= +15.0%` Target):**
+> The baseline policy survives its `14/50` successful runs only by flying unregulated at `~3.0 m/s` and skimming obstacles at `0.13 m` mean clearance. In a controlled **obstacle-free corridor test**, simply running the `v_cap` speed governor adds `+5.56%` (`v1`) to `+12.96%` (`v2`) steps; on baseline-successful cluttered runs with **zero avoidance detours** (Seeds `5006, 5015, 5045`), speed throttling alone adds `+23.9%` to `+26.6%`. Eliminating `72%` crashes and ensuring `0.55 m` clearance inherently trades extra detour distance against raw reckless speed. Meanwhile, `SHR v2` runs **3.46% faster than `SHR v1`** while eliminating every timeout.
+
+> [!NOTE]
+> **Tier 2 DAgger Distillation Honesty (`shield_dagger.py` → `best_model_dagger_v1.pt`):**
+> `4` full DAgger rounds (`seeds 3000–3119`) aggregated `11,971` balanced recovery + expert transitions into `bc_demos_dagger_v1.npz` (`631 MB`). Under **unshielded flight**, the reactive feedforward CNN lacks global position and suffers from the `31.7%` camera blindspot, causing candidate policies to hit perimeter walls at `>= 60.0%` collision rate on tuning seeds (`2000–2029`). The automated validation gate rejected candidate degradation and preserved the verified baseline weights as `best_model_dagger_v1.pt` — empirically proving that **omnidirectional Tier 1 shielding (or 360° LiDAR/ToF hardware + recurrent memory)** is required for zero-collision guarantees.
+
+<details>
+<summary><strong>📈 Click to expand: Ablation Study on 15 Former v1 Timeouts & Performance Profiling Breakdown</strong></summary>
+
+### Per-Fix Ablation on the 15 Former v1 Timeouts (`Seeds 4000–4059`)
+
+| Configuration | Remediations Enabled | Timeouts Resolved | Timeouts Remaining | A\* Planner Calls |
+|---|---|:---:|:---:|:---:|
+| **SHR v1 Baseline** | None | `0 / 15` (`0.0%`) | `15 / 15` | `0 / 15` |
+| **Alone: `anti_amnesia`** | History retention only | `1 / 15` (`6.7%`) | `14 / 15` | `0 / 15` |
+| **Alone: `forward_creep`** | Remove `vy = 0` locks | `2 / 15` (`13.3%`) | `13 / 15` | `0 / 15` |
+| **Alone: `guided_bypass`** | Far-edge clearance hold | `1 / 15` (`6.7%`) | `14 / 15` | `0 / 15` |
+| **Alone: `goal_proximity`** | `<1.6m` direct homing | `0 / 15` (`0.0%`) | `15 / 15` | `0 / 15` |
+| **Alone: `oracle_planner`** | 2D A\* escalation only | `14 / 15` (`93.3%`) | `1 / 15` | `14 / 15` |
+| **Full SHR v2 Stack** | **All 5 Remediations** | **`15 / 15` (`100.0%`)** | **`0 / 15` (`0.0%`)** | `15 / 15` |
+
+### Training Throughput & Per-Step Profiling (`i7-14700HX` + `RTX 5060`)
+
+| Step Component | Mean Latency | Share |
+|---|---:|---:|
+| Vectorized 3D Camera Raycasting (`84×84`) | `0.7835 ms` | `44.44%` |
+| Farneback Dense Optical Flow (`cv2`) | `0.6272 ms` | `35.58%` |
+| Step Remainder (Collisions & Rewards) | `0.1264 ms` | `7.17%` |
+| Physics Stepping (`240 Hz` substeps) | `0.1170 ms` | `6.64%` |
+| Obs Assembly + Divergence $\tau^{-1}$ + Grayscale | `0.1077 ms` | `6.11%` |
+| **Total Instrumented Step Cycle** | **`1.7630 ms`** | **`100.0%`** |
+
+| Workers ($N$) | Rollout SPS | Training SPS *(10 epochs, batch 1024)* | Scaling Efficiency |
+|:---:|:---:|:---:|:---:|
+| `1` | `221.3 SPS` | `206.0 SPS` | `100.0%` |
+| `2` | `419.2 SPS` | `395.6 SPS` | `94.7%` |
+| `4` | `809.2 SPS` | `724.0 SPS` | `91.4%` |
+| `8` | `1,221.6 SPS` | `1,041.3 SPS` | `69.0%` |
+| **`12`** | **`1,550.7 SPS`** | **`1,253.8 SPS`** | `58.4%` |
+
+*(Full data in [`PERF.md`](PERF.md) and [`GATE3_SHIELD_V2_CERTIFICATION.md`](GATE3_SHIELD_V2_CERTIFICATION.md).)*
+
+</details>
+
+---
+
+<a id="quick-start"></a>
+
+## 🚀 Quick Start
 
 ### 1. Prerequisites & Installation
 
-Ensure you have Python 3.10+ installed on Windows 10/11 x64. Open a terminal in the project directory and install dependencies:
+Requires **Python 3.10+** on Windows 10/11 (or Linux headless). Install dependencies:
 
-```bash
+```powershell
 pip install -r requirements.txt
 ```
 
-> **Note for NVIDIA RTX 50-Series (Blackwell `sm_120`) Users:**
-> If you are using an RTX 5060/5070/5080/5090 GPU, install PyTorch Nightly with CUDA 12.8 support:
-> ```bash
+> [!TIP]
+> **NVIDIA RTX 50-Series (Blackwell `sm_120`) Users:** Install PyTorch Nightly with CUDA 12.8 support for full hardware acceleration:
+> ```powershell
 > pip install --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu128
 > ```
 
----
+> [!NOTE]
+> **PyBullet Runtime Fallback:** When `pybullet` C++ bindings are unavailable (e.g., Python 3.12 on Windows without MSVC Build Tools), [`environment.py`](environment.py) automatically engages its built-in vectorized 3D perspective raycaster and substep kinematics engine with identical action/observation semantics.
 
-### 2. Interactive Launcher (`run_project.bat`)
+### 2. Interactive Windows Launcher ([`run_project.bat`](run_project.bat))
 
-Double-click **`run_project.bat`** (or execute `.\run_project.bat` in PowerShell) to access the interactive menu:
+Run `.\run_project.bat` to open the 14-option (`[0–13]`) launcher covering training, evaluation, testing, ablation, and profiling:
 
-```
-=========================================================================
- EXPLAINABLE AUTONOMOUS DRONE NAVIGATION IN UNSTRUCTURED INDOOR ENVIRONMENTS
-=========================================================================
+| Option | Action | Underlying Command |
+|:---:|---|---|
+| **`[0]`** | Expert BC Pretraining (~5 min) | `pretrain_bc.py --n-demo-envs 300 --target-demo-steps 80000 --bc-epochs 60` |
+| **`[1]`** | PPO Fine-Tuning + Live Dashboard | `train.py --total-timesteps 500000 --n-envs 12 --n-steps 512 --batch-size 1024 --update-epochs 10 --dashboard` |
+| **`[2]`** | Evaluate Baseline (Training Seeds, GUI) | `evaluate_and_visualize.py --checkpoint best_model.pt --eval-mode training --gui` |
+| **`[3]`** | Launch TensorBoard (`:6006`) | `python -m tensorboard.main --logdir runs` |
+| **`[4]`** | Quick Headless Smoke Test | `evaluate_and_visualize.py --checkpoint best_model.pt --max-steps 500 --headless` |
+| **`[5]`** | Overnight 4M-Step Training ⚠️ | Calls [`overnight_train.bat`](overnight_train.bat) *(triggers `shutdown /s /f /t 60` after completion; requires typing `SHUTDOWN`)* |
+| **`[7]`** | **SHR Shield v2 Live GUI Demo** | `evaluate_and_visualize.py --checkpoint best_model_baseline.pt --eval-mode unseen --gui --shield --shield-mode oracle --shield-version v2` |
+| **`[8]`** | Unshielded Baseline Live GUI | `evaluate_and_visualize.py --checkpoint best_model_baseline.pt --eval-mode unseen --gui` |
+| **`[9]`** | **SHR v2 Reference A/B Benchmark** | `eval_shield.py --checkpoint best_model_baseline.pt --seeds reference --compare --shield-version v2` |
+| **`[10]`** | SHR Unit & Adversarial Stress Suites | Runs `test_shield.py`, `stress_test_shield.py`, and `stress_test_dagger.py` |
+| **`[11]`** | System Regression Suites | Runs `test_drone_system.py` and `test_accessors.py` |
+| **`[12]`** | SHR v2 Timeout Ablation Study | `run_gate3_ablation.py` (15 former v1 timeout layouts) |
+| **`[13]`** | Performance Profiling Suite | `profile_perf.py` (`--mode micro \| gpu \| all`) |
 
- [0] EXPERT PRETRAINING (BC) - Run this FIRST! Creates a working model (~5 min)
- [1] PPO Fine-Tuning + Live Dashboard (run after Option 0)
- [2] Evaluate + Live 3-Panel XAI Dashboard
- [3] Launch TensorBoard Monitor (http://localhost:6006)
- [4] Run Quick Headless Test
- [5] OVERNIGHT 4-HOUR TRAINING + AUTO SHUTDOWN (Run before sleeping)
- [6] Exit
-=========================================================================
-```
+### 3. Essential CLI Commands
 
----
+```powershell
+# 1. Watch SHR Shield v2 live in the Tactical C2 GUI on unseen reference layouts:
+python evaluate_and_visualize.py --checkpoint best_model_baseline.pt --eval-mode unseen --gui --shield --shield-mode oracle --shield-version v2
 
-### 3. Step-by-Step Command-Line Execution
+# 2. Reproduce the 50-episode Held-Out Certification (Seeds 5000-5049):
+python eval_shield.py --checkpoint best_model_baseline.pt --seeds 5000-5049 --compare --shield-version v2
 
-#### Step 1: Expert Behavioral Cloning Pre-Training
-A potential-field expert navigates 300 randomized environments, recording 80,000 transitions. Supervised MSE imitation learning pre-trains `best_model.pt`:
-```bash
-python pretrain_bc.py --n-demo-envs 300 --target-demo-steps 80000 --bc-epochs 60
-```
+# 3. Reproduce the 15-episode Timeout Ablation Study:
+python run_gate3_ablation.py
 
-#### Step 2: High-Throughput Parallel PPO Training
-Fine-tune the model using PPO reinforcement learning with SharedMemory IPC, 12 parallel environments, and the live dashboard:
-```bash
-python train.py --total-timesteps 500000 --n-envs 12 --n-steps 512 --batch-size 1024 --update-epochs 10 --dashboard
-```
+# 4. Run Safety Shield & System Test Suites:
+python -m pytest test_shield.py test_accessors.py test_drone_system.py
+python stress_test_shield.py
+python stress_test_dagger.py
 
-#### Step 3: Policy Evaluation & Tactical C2 Dashboard
-Evaluate the trained model on training layout seeds with the HD TURBO Heat Vision Dashboard and Spatial IoU metrics:
-```bash
-python evaluate_and_visualize.py --checkpoint best_model.pt --eval-mode training --gui
-```
-
-To test generalization on brand-new, unseen procedural obstacle layouts:
-```bash
-python evaluate_and_visualize.py --checkpoint best_model.pt --eval-mode unseen --gui
-```
-
-#### Step 4: TensorBoard Monitoring
-Monitor live training curves (Episodic Return, Goal Distance, Policy Loss, Value Loss, Entropy, SPS):
-```bash
-python -m tensorboard.main --logdir runs
-```
-Open your browser at `http://localhost:6006`.
-
-#### Step 5: Regression & Unit Testing
-Run the automated test suite to verify raycaster outputs, observation shapes, reward accounting, and shared memory IPC:
-```bash
-python -m unittest test_drone_system.py
-```
-
-#### Step 6: Documentation Verification
-Validate the integrity and completeness of the documentation suite in `Documentation/`:
-```bash
-python Documentation/verify_documentation.py
+# 5. Run DAgger Policy Distillation Pipeline:
+python shield_dagger.py --rounds 4 --episodes-per-round 30 --rollout-seed-start 3000 --anchor-samples 5000 --recovery-share 0.35 --val-seeds tuning
 ```
 
 ---
 
-## 🌙 Overnight Training & Auto-Shutdown
-
-To run an unattended 4-hour, 4,000,000 timestep training session:
-
-1. Execute **`overnight_train.bat`** (or select Option `5` in `run_project.bat`).
-2. The script will automatically:
-   - Check for pre-trained weights (`best_model.pt`) and generate them via BC if missing.
-   - Launch **TensorBoard** at `http://localhost:6006`.
-   - Launch the **Live 3-Panel OpenCV Dashboard Window**.
-   - Execute 4,000,000 steps of PPO training using 12 parallel GPU workers with SharedMemory IPC.
-   - Save the best weights to `best_model.pt`.
-   - Initiate a **60-second Windows Auto-Shutdown countdown**.
-
-> **To cancel shutdown if needed:** Press any key in the batch console, or open Command Prompt and type `shutdown /a`.
-
----
+<a id="math"></a>
 
 ## 🔬 Mathematical Formulations
 
-### 1. Optical Flow Divergence & Bounded Time-to-Collision ($\tau^{-1}$)
-$$\nabla \cdot \mathbf{u} = \frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}$$
+<details>
+<summary><strong>Click to expand: Optical Flow TTC, Speed Governor, Reward Shaping, and Spatial IoU</strong></summary>
 
-$$\tau^{-1}_{\text{bounded}} = \min\left(\max\left(0, \frac{1}{|N_{\text{ROI}}|} \sum_{(x,y) \in \text{ROI}} \left(\frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}\right)\right), \tau^{-1}_{\text{max}}\right)$$
+1. **Bounded Optical Flow Time-to-Collision ($\tau^{-1}_{\text{bounded}}$)** — [`environment.py`](environment.py):
 
-Where $\tau^{-1}_{\text{max}} = 5.0\text{ s}^{-1}$ and ROI is the central 60% camera window ($[16:68, 16:68]$).
+$$\tau^{-1}_{\text{bounded}} = \min\left(\max\left(0, \frac{1}{|N_{\text{ROI}}|} \sum_{(x,y) \in \text{ROI}} \left(\frac{\partial u}{\partial x} + \frac{\partial v}{\partial y}\right)\right), \tau^{-1}_{\text{max}}\right), \quad \tau^{-1}_{\text{max}} = 5.0\text{ s}^{-1}$$
 
----
+2. **Shield Predictive Trigger & Smooth Nominal Speed Governor** — [`drone_shield.py`](drone_shield.py):
 
-### 2. Multi-Objective Physics Reward Function
-Implemented directly in [`environment.py`](environment.py):
+$$\text{TTC} = \frac{d_{\text{clearance}}}{\max(v_{\text{closing}}, \epsilon)} < t_{\text{brake}} \ (0.28\text{ s}) \quad \text{or} \quad d_{\text{clearance}} < d_{\text{min}} \ (0.45\text{ m})$$
 
-$$R = R_{\text{progress}} + R_{\text{goal}} + R_{\text{TTC}} + R_{\text{attitude}} + R_{\text{proximity}} + R_{\text{terminal}}$$
+$$v_{\text{cap}}(d) = \min\left(3.0, \sqrt{2 \cdot a_{\text{dec}} \cdot \max(d - d_{\text{safe}}, 0)}\right), \quad a_{\text{dec}} = 4.5\text{ m/s}^2, \ d_{\text{safe}} = 0.55\text{ m}$$
 
-$$\begin{aligned}
-R_{\text{progress}} &= 6.0 \cdot (d_{\text{prev}} - d_{\text{curr}}) \\
-R_{\text{goal}} &= 2.5 \cdot (\mathbf{v}_{\text{drone}} \cdot \hat{\mathbf{d}}_{\text{goal}}) \cdot \text{clearance\_factor} \\
-R_{\text{TTC}} &= -2.0 \cdot \tau^{-1}_{\text{bounded}} \\
-R_{\text{attitude}} &= -0.5 \cdot (|\phi| + |\theta|) \\
-R_{\text{proximity}} &= \begin{cases} -5.0 \cdot (1.2 - d_{\min})^2, & \text{if } d_{\min} < 1.2\text{ m} \\ 0, & \text{otherwise} \end{cases} \\
-R_{\text{terminal}} &= \begin{cases} +100.0, & \text{if goal reached } (d < 0.8\text{ m}) \\ -100.0, & \text{if collision or out of bounds} \end{cases}
-\end{aligned}$$
+3. **Multi-Objective Physics Reward Function** — [`environment.py`](environment.py):
 
-Where $\text{clearance\_factor} = \text{clip}\left(\frac{d_{\min} - 0.8}{1.0}, 0.0, 1.0\right)$ prevents the agent from collecting goal velocity rewards while rushing into obstacles.
+$$R = 6.0 (d_{\text{prev}} - d_{\text{curr}}) + 2.5 (\mathbf{v}_{\text{drone}} \cdot \hat{\mathbf{d}}_{\text{goal}}) \cdot \text{clip}\left(\frac{d_{\min} - 0.8}{1.0}, 0, 1\right) - 2.0 \tau^{-1}_{\text{bounded}} - 0.5(|\phi| + |\theta|) + R_{\text{proximity}} + R_{\text{terminal}}$$
 
----
+where $R_{\text{proximity}} = -5.0(1.2 - d_{\min})^2$ for $d_{\min} < 1.2\text{ m}$, and $R_{\text{terminal}} = +100$ on goal ($d < 0.8\text{ m}$) or $-100$ on collision / OOB.
 
-### 3. Spatial IoU Explanation Fidelity Metric
-Implemented in [`explainability.py`](explainability.py):
+4. **Spatial IoU Explanation Fidelity** — [`explainability.py`](explainability.py):
 
 $$\text{Spatial IoU} = \frac{|\mathcal{M}_{\text{attr}} \cap \mathcal{M}_{\text{obstacle}}|}{|\mathcal{M}_{\text{attr}} \cup \mathcal{M}_{\text{obstacle}}|}$$
 
-Where $\mathcal{M}_{\text{attr}}$ is the binary mask of the top 15% visual attributions and $\mathcal{M}_{\text{obstacle}}$ is the ground-truth PyBullet depth obstacle mask ($d < 1.5\text{ m}$).
+comparing the top `15%` Captum saliency mask $\mathcal{M}_{\text{attr}}$ against the ground-truth depth obstacle mask ($d < 1.5\text{ m}$).
+
+</details>
 
 ---
 
-## 📚 Documentation Directory (`Documentation/`)
+<a id="repository"></a>
 
-All formal treatises, engineering proposals, and verification utilities are organized in the [`Documentation/`](Documentation/) folder:
+## 📁 Repository Map & Reports
 
-| File | Type | Description |
-| :--- | :--- | :--- |
-| **[`Autonomous_Drone_Navigation_Technical_Documentation.docx`](Documentation/Autonomous_Drone_Navigation_Technical_Documentation.docx)** | Word DOCX | Publication-grade systems treatise (>6,000 words, 16 formatted tables, styled callouts, and code blocks). |
-| **[`TECHNICAL_DOCUMENTATION.md`](Documentation/TECHNICAL_DOCUMENTATION.md)** | Markdown | Companion technical treatise (>7,000 words, LaTeX equations, ASCII architecture diagrams). |
-| **[`Stop_and_Reroute_Collision_Avoidance_Proposal.docx`](Documentation/Stop_and_Reroute_Collision_Avoidance_Proposal.docx)** | Word DOCX | Engineering specification for active looming deceleration, zero-velocity hover stabilization, and sector-based lateral escape. |
-| **[`verify_documentation.py`](Documentation/verify_documentation.py)** | Python | Automated 12-check verification test harness validating word counts, OpenXML parseability, and file audits. |
-| **[`generate_docx.py`](Documentation/generate_docx.py)** | Python | Deterministic compiler used to generate the styled Word document. |
+<details>
+<summary><strong>Click to expand: Complete File Directory & Technical Reports</strong></summary>
 
----
+### Core Simulation, Policy, Shield & Distillation Modules
 
-## 🛡️ Stop, Hover & Re-Route (SHR) Safety Shield Architecture
+| File | Role |
+|---|---|
+| [`environment.py`](environment.py) | `IndoorDroneNavEnv` (`240 Hz` physics / `24 Hz` control, RGB-D + 60% ROI Farneback flow, non-intrusive read-only `@property` accessors) |
+| [`model.py`](model.py) | `PhysicsInformedActorCritic` (NatureCNN + Kinematic MLP fusion + pure NumPy inference fallback) |
+| [`drone_shield.py`](drone_shield.py) | Tier 1 `StopAndRerouteShield` wrapper (`v1`/`v2`, `oracle`/`camera` sensing, speed governor, SHR FSM, 2D A\* planner) |
+| [`shield_dagger.py`](shield_dagger.py) | Tier 2 DAgger dataset aggregation, critical recovery rebalancing, and validation selection pipeline |
+| [`pretrain_bc.py`](pretrain_bc.py) | Potential-field expert demonstrator and Behavioral Cloning supervised pre-trainer |
+| [`train.py`](train.py) | Multi-worker PPO trainer (`multiprocessing.shared_memory`, GAE-$\lambda$, BF16 AMP, `--bc-anchor-coef`) |
+| [`explainability.py`](explainability.py) | Captum Saliency & Integrated Gradients XAI engine + TURBO overlays + Spatial IoU metric |
+| [`tactical_renderer.py`](tactical_renderer.py) | 6-panel Tactical C2 Navigation Console HUD renderer |
+| [`evaluate_and_visualize.py`](evaluate_and_visualize.py) | Live GUI / headless evaluation runner (`--shield`, `--shield-mode`, `--shield-version`) |
+| [`eval_shield.py`](eval_shield.py) | Automated A/B benchmark harness with Wilson 95% CIs and 10-step crash forensics |
+| [`profile_perf.py`](profile_perf.py) | Micro-step timing, GPU forward/backward, IPC overhead, and worker scaling profiler |
+| [`run_gate3_ablation.py`](run_gate3_ablation.py) | Isolated & cumulative ablation suite over the 15 former `SHR v1` timeout seeds |
 
-To provide deterministic collision avoidance guarantees without altering the underlying environment physics, reward functions, or termination semantics, the system incorporates a two-tier safety architecture:
+### Verification Suites & Model Checkpoints
 
-### 1. Tier 1: Deterministic Gymnasium Wrapper (`drone_shield.py`)
-The `StopAndRerouteShield` wrapper sits directly between the policy and the PyBullet environment. It intercepts continuous actions and executes a deterministic Finite State Machine (FSM):
+| File | Role |
+|---|---|
+| [`test_shield.py`](test_shield.py) · [`stress_test_shield.py`](stress_test_shield.py) | Shield FSM unit tests and 4D random-action / corner-trap adversarial fuzzing |
+| [`stress_test_dagger.py`](stress_test_dagger.py) | DAgger distillation latency, memory, and safety verification suite |
+| [`test_drone_system.py`](test_drone_system.py) · [`test_accessors.py`](test_accessors.py) | Core environment regression tests and defensive-copy property accessor tests |
+| [`best_model_baseline.pt`](best_model_baseline.pt) · [`best_model.pt`](best_model.pt) | Protected baseline PPO+BC weights (SHA-256 verified identical) |
+| [`best_model_dagger_v1.pt`](best_model_dagger_v1.pt) | Validated Tier 2 output checkpoint (retains baseline weights after validation gate) |
 
-```
-+------------------+   TTC < 0.28s   +------------------+
-|     NOMINAL      | --------------> |      BRAKE       |
-| Speed Governor   |                 | a = [0, 0, vz, 0]|
-+------------------+                 +------------------+
-         ▲                                     │
-         │ Clear                               ▼ 1 Step
-+------------------+   Argmax Score  +------------------+
-|     REROUTE      | <-------------- |       SCAN       |
-| Lateral Avoidance|                 | Clearance + Goal |
-+------------------+                 +------------------+
-```
+### Engineering & Certification Reports
 
-- **Smooth Speed Governor:** Capped forward and lateral speed approaching obstacles:
-  $$v_{\text{cap}}(d) = \min\left(3.0, \sqrt{2 \cdot a_{\text{dec}} \cdot \max(d - d_{\text{safe}}, 0)}\right)$$
-- **Instantaneous Active Braking:** Exploits PyBullet substep velocity control (`resetBaseVelocity`) to achieve an open-loop stopping displacement of **0.000 meters** from full 3.0 m/s cruise speed.
-- **Dual Sensor Modes:**
-  - `oracle` (Recommended): Privileged 360-degree analytical 2D raycasting along the velocity cone, lateral quadrants, and arena walls. Achieves **0.0% collisions across all 85 tested episodes**.
-  - `camera`: Passive horizontal central-ROI depth evaluation. Suffers from a 31.7% velocity-heading blindspot outside the $65^\circ$ FOV during lateral dodging maneuvers.
+| Document | Contents |
+|---|---|
+| [`SHR_FINAL_REPORT.md`](SHR_FINAL_REPORT.md) | Master end-to-end technical report covering Tier 1 (`v1` & `v2`), Tier 2 DAgger, benchmarks, and audit summary |
+| [`GATE3_SHIELD_V2_CERTIFICATION.md`](GATE3_SHIELD_V2_CERTIFICATION.md) | Frozen `shield-v2` certification on held-out seeds `5000–5049`, A\* audit, and overhead root-cause forensics |
+| [`GATE2_SHIELD_V2_REPORT.md`](GATE2_SHIELD_V2_REPORT.md) | Tuning/validation certification on `4000–4059` (`100%` success, `0%` collisions, `0%` timeouts) |
+| [`GATE1_TIMEOUT_ANALYSIS.md`](GATE1_TIMEOUT_ANALYSIS.md) | Step-by-step telemetry classification of the `15` former `SHR v1` timeouts |
+| [`RECON.md`](RECON.md) · [`RECON_V2.md`](RECON_V2.md) | Physics/frame reconnaissance, `0.000 m` stopping measurements, and `31.7%` FOV blindspot quantification |
+| [`PERF.md`](PERF.md) | Complete micro-timing breakdown and `1–12` worker scaling benchmark (`1,550.7` Rollout SPS) |
+| [`Documentation/`](Documentation/) | Full technical treatise (`TECHNICAL_DOCUMENTATION.md`, `.docx` manuals, and verification harness) |
 
-### 2. Tier 2: Policy Distillation Engine (`shield_dagger.py`)
-Distills the protective safety actions of the shield and privileged potential field expert into the `PhysicsInformedActorCritic` neural network weights via DAgger (Dataset Aggregation) with decaying mixing parameter $\beta \in [0.70, 0.00]$ and critical recovery state rebalancing.
-
-### 3. Running Evaluation with Safety Shield
-
-#### Benchmarking Harness (`eval_shield.py`):
-```bash
-# Run A/B Comparison on Reference Seeds [101, 202, 303, 404, 505]:
-python eval_shield.py --checkpoint best_model.pt --seeds reference --compare
-
-# Evaluate 30 Tuning Seeds (2000-2029) with Oracle Shield:
-python eval_shield.py --checkpoint best_model.pt --seeds tuning --shield --shield-mode oracle
-
-# Run 50 Held-Out Certification Seeds (1000-1049):
-python eval_shield.py --checkpoint best_model.pt --seeds 1000-1049 --compare
-```
-
-#### Tactical C2 Interactive Dashboard (`evaluate_and_visualize.py`):
-```bash
-# Launch live dashboard with Oracle Safety Shield:
-python evaluate_and_visualize.py --shield --shield-mode oracle --eval-mode reference
-
-# Launch live dashboard with Camera-based Shield:
-python evaluate_and_visualize.py --shield --shield-mode camera --eval-mode reference
-```
-
-#### DAgger Policy Distillation (`shield_dagger.py`):
-```bash
-python shield_dagger.py --rounds 4 --episodes-per-round 30 --rollout-seed-start 3000 --val-seeds tuning
-```
+</details>
 
 ---
 
-## 📊 Citation & License
+<div align="center">
 
-Developed for Final-Year Research on Explainable Autonomous Robotics and Physics-Informed Reinforcement Learning. Distributed under the MIT License.
+Developed for Autonomous Robotics & Explainable Physics-Informed Reinforcement Learning Research · MIT License
 
+</div>
