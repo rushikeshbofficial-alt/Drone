@@ -224,9 +224,9 @@ def evaluate_policy(args):
     xai_engine = DroneXAIEngine(model=model, device=device)
 
     # Evaluate on both training seeds AND unseen seeds for a fair comparison
-    if args.eval_mode == "unseen":
+    if args.eval_mode in ("unseen", "reference"):
         eval_seeds = [101, 202, 303, 404, 505]
-        print("[*] Evaluating on 5 UNSEEN environment seeds...")
+        print("[*] Evaluating on 5 UNSEEN reference environment seeds...")
     elif args.eval_mode == "training":
         eval_seeds = [42, 142, 242, 342, 442]
         print("[*] Evaluating on 5 TRAINING environment seeds (upper bound check)...")
@@ -255,7 +255,8 @@ def evaluate_policy(args):
         env = IndoorDroneNavEnv(gui=False, seed=seed, max_steps=args.max_steps)
         if getattr(args, "shield", False):
             from drone_shield import StopAndRerouteShield
-            env = StopAndRerouteShield(env, sensor_mode=args.shield_mode, enabled=True)
+            shield_ver = getattr(args, "shield_version", "v1")
+            env = StopAndRerouteShield(env, sensor_mode=args.shield_mode, enabled=True, shield_version=shield_ver)
         obs, info = env.reset(seed=seed)
         if tactical_renderer is not None:
             tactical_renderer.reset_episode(ep_idx=seed_idx + 1, start_pos=env.start_pos, seed=seed)
@@ -442,14 +443,16 @@ if __name__ == "__main__":
     parser.add_argument("--headless",   action="store_true",  help="Run without GUI dashboard")
     parser.add_argument("--gui",        action="store_true",  help="Alias for non-headless (default)")
     parser.add_argument("--eval-mode",  type=str, default="training",
-                        choices=["training", "unseen", "all"],
+                        choices=["training", "unseen", "all", "reference"],
                         help="Which seeds to evaluate on: 'training' (same as training), "
-                             "'unseen' (new layouts), 'all' (both)")
+                             "'unseen' or 'reference' (new layouts), 'all' (both)")
     parser.add_argument("--shield",     action="store_true", default=False,
                         help="Enable Stop, Hover & Re-Route (SHR) safety shield")
     parser.add_argument("--shield-mode", type=str, default="oracle",
                         choices=["oracle", "camera"],
                         help="Safety shield sensor mode: 'oracle' or 'camera' (default: 'oracle')")
+    parser.add_argument("--shield-version", type=str, default="v1", choices=["v1", "v2"],
+                        help="Safety shield version: 'v1' or 'v2' (default: 'v1')")
 
     args = parser.parse_args()
     evaluate_policy(args)

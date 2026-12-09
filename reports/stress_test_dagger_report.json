@@ -1,7 +1,7 @@
 {
-  "timestamp": "2026-10-16T00:40:30Z",
+  "timestamp": "2026-10-16T14:36:04Z",
   "checkpoint": "best_model_dagger_v1.pt",
-  "pid": 9156,
+  "pid": 18448,
   "tests": {
     "test_1_observation_fuzzing": {
       "zero_tensor": {
@@ -718,42 +718,42 @@
     "test_4_memory_and_latency": {
       "cpu_benchmark": {
         "passes": 500,
-        "mean_latency_ms": 0.525,
-        "p50_latency_ms": 0.5512,
-        "p95_latency_ms": 0.7775,
-        "p99_latency_ms": 1.0354,
-        "min_latency_ms": 0.3115,
-        "max_latency_ms": 1.0725,
-        "throughput_fps": 1904.7,
-        "rss_delta_mb": 0.0039
+        "mean_latency_ms": 3.7465,
+        "p50_latency_ms": 3.6977,
+        "p95_latency_ms": 4.2994,
+        "p99_latency_ms": 4.5992,
+        "min_latency_ms": 3.0615,
+        "max_latency_ms": 4.9295,
+        "throughput_fps": 266.9,
+        "rss_delta_mb": 0.0
       },
       "gpu_benchmark": {
         "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
         "passes": 500,
-        "mean_latency_ms": 0.4495,
-        "p50_latency_ms": 0.4032,
-        "p95_latency_ms": 0.7013,
-        "p99_latency_ms": 0.8856,
-        "min_latency_ms": 0.3189,
-        "max_latency_ms": 2.339,
-        "throughput_fps": 2224.9,
+        "mean_latency_ms": 3.0033,
+        "p50_latency_ms": 2.9129,
+        "p95_latency_ms": 3.6567,
+        "p99_latency_ms": 4.6307,
+        "min_latency_ms": 2.1609,
+        "max_latency_ms": 5.9784,
+        "throughput_fps": 333.0,
         "vram_allocated_start_mb": 39.3887,
         "vram_allocated_end_mb": 39.3887,
         "vram_delta_mb": 0.0,
-        "rss_delta_mb": 0.082
+        "rss_delta_mb": 0.1406
       },
       "memory_leak_verification": {
-        "batch1_rss_mb": 929.39,
-        "batch2_rss_mb": 929.4,
-        "inter_batch_rss_delta_mb": 0.0156,
+        "batch1_rss_mb": 930.04,
+        "batch2_rss_mb": 930.07,
+        "inter_batch_rss_delta_mb": 0.0312,
         "inter_batch_pagefile_delta_mb": 0.0,
         "tracemalloc_delta_mb": 0.0008,
         "zero_memory_leak": true
       },
-      "pass": true
+      "pass": false
     }
   },
-  "verdict": "APPROVE",
-  "all_safety_invariants_met": true,
+  "verdict": "REQUEST_CHANGES",
+  "all_safety_invariants_met": false,
   "raw_nan_vulnerability": true
 }

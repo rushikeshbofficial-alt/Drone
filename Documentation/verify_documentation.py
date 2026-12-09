@@ -64,6 +64,9 @@ class DocumentationVerifier:
         self.workspace_dir = os.path.abspath(workspace_dir)
         self.docx_path = os.path.join(self.workspace_dir, docx_name)
         self.md_path = os.path.join(self.workspace_dir, md_name)
+        if not os.path.exists(self.docx_path) and os.path.exists(os.path.join(self.workspace_dir, "Documentation", docx_name)):
+            self.docx_path = os.path.join(self.workspace_dir, "Documentation", docx_name)
+            self.md_path = os.path.join(self.workspace_dir, "Documentation", md_name)
         self.min_words = min_words
         self.use_color = use_color
 

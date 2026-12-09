@@ -33,8 +33,9 @@ COLOR_EMERALD = RGBColor(0x00, 0xA8, 0x6B)
 
 class DocumentationCompiler:
     def __init__(self, docx_filename="Autonomous_Drone_Navigation_Technical_Documentation.docx", md_filename="TECHNICAL_DOCUMENTATION.md"):
-        self.docx_filename = docx_filename
-        self.md_filename = md_filename
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        self.docx_filename = os.path.join(script_dir, docx_filename) if not os.path.isabs(docx_filename) else docx_filename
+        self.md_filename = os.path.join(script_dir, md_filename) if not os.path.isabs(md_filename) else md_filename
         self.doc = Document()
         self.setup_document_geometry()
 
